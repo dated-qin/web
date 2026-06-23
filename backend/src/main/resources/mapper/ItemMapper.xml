@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lostfound.mapper.ItemMapper">
+
+    <resultMap id="itemMap" type="com.lostfound.entity.Item">
+        <id column="id" property="id"/>
+        <result column="user_id" property="userId"/>
+        <result column="type" property="type"/>
+        <result column="title" property="title"/>
+        <result column="category" property="category"/>
+        <result column="lost_place" property="lostPlace"/>
+        <result column="description" property="description"/>
+        <result column="image_url" property="imageUrl"/>
+        <result column="status" property="status"/>
+        <result column="create_time" property="createTime"/>
+        <result column="expire_time" property="expireTime"/>
+        <result column="publisher_name" property="publisherName"/>
+        <result column="publisher_phone" property="publisherPhone"/>
+    </resultMap>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO item (user_id, type, title, category, lost_place, description, image_url,
+                          status, create_time, expire_time)
+        VALUES (#{userId}, #{type}, #{title}, #{category}, #{lostPlace}, #{description}, #{imageUrl},
+                0, NOW(), #{expireTime})
+    </insert>
+
+    <select id="findById" resultMap="itemMap">
+        SELECT i.*,
+               u.real_name AS publisher_name,
+               u.phone      AS publisher_phone
+        FROM item i
+                 LEFT JOIN `user` u ON i.user_id = u.id
+        WHERE i.id = #{id}
+    </select>
+
+    <select id="findByCondition" resultMap="itemMap">
+        SELECT i.*,
+               u.real_name AS publisher_name
+        FROM item i
+                 LEFT JOIN `user` u ON i.user_id = u.id
+        <where>
+            <if test="type != null">
+                AND i.type = #{type}
+            </if>
+            <if test="category != null and category != ''">
+                AND i.category = #{category}
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND i.title LIKE CONCAT('%', #{keyword}, '%')
+            </if>
+            <if test="status != null">
+                AND i.status = #{status}
+            </if>
+        </where>
+        ORDER BY i.create_time DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="countByCondition" resultType="long">
+        SELECT COUNT(*) FROM item i
+        <where>
+            <if test="type != null">
+                AND i.type = #{type}
+            </if>
+            <if test="category != null and category != ''">
+                AND i.category = #{category}
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND i.title LIKE CONCAT('%', #{keyword}, '%')
+            </if>
+            <if test="status != null">
+                AND i.status = #{status}
+            </if>
+        </where>
+    </select>
+
+    <select id="findByUserId" resultMap="itemMap">
+        SELECT i.*,
+               u.real_name AS publisher_name
+        FROM item i
+                 LEFT JOIN `user` u ON i.user_id = u.id
+        WHERE i.user_id = #{userId}
+        <if test="status != null">
+            AND i.status = #{status}
+        </if>
+        ORDER BY i.create_time DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="countByUserId" resultType="long">
+        SELECT COUNT(*) FROM item
+        WHERE user_id = #{userId}
+        <if test="status != null">
+            AND status = #{status}
+        </if>
+    </select>
+
+    <update id="update">
+        UPDATE item
+        SET title      = #{title},
+            category   = #{category},
+            lost_place = #{lostPlace},
+            description = #{description},
+            image_url  = #{imageUrl}
+        WHERE id = #{id}
+    </update>
+
+    <update id="updateStatus">
+        UPDATE item SET status = #{status} WHERE id = #{id}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM item WHERE id = #{id}
+    </delete>
+
+    <!-- §6.1 重复发布校验：双向模糊匹配 + 24小时窗口 -->
+    <select id="countDuplicate" resultType="int">
+        SELECT COUNT(*) FROM item
+        WHERE user_id = #{userId}
+          AND type = #{type}
+          AND (title LIKE CONCAT('%', #{title}, '%') OR #{title} LIKE CONCAT('%', title, '%'))
+          AND category = #{category}
+          AND create_time > DATE_SUB(NOW(), INTERVAL 24 HOUR)
+    </select>
+
+    <!-- §6.5 定时任务：过期物品下架 -->
+    <update id="expireItems">
+        UPDATE item SET status = 2
+        WHERE status = 0
+          AND create_time &lt; DATE_SUB(NOW(), INTERVAL #{days} DAY)
+    </update>
+
+    <!-- §6.3 定时任务：自动驳回过期物品下的待审核申请 -->
+    <update id="rejectClaimsByExpiredItems">
+        UPDATE claim_apply
+        SET status = 2, audit_comment = '物品已过期，自动驳回'
+        WHERE status = 0
+          AND item_id IN (
+              SELECT id FROM item
+              WHERE status = 2
+                AND create_time &lt; DATE_SUB(NOW(), INTERVAL #{days} DAY)
+          )
+    </update>
+
+</mapper>

@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lostfound.mapper.ClaimApplyMapper">
+
+    <resultMap id="claimMap" type="com.lostfound.entity.ClaimApply">
+        <id column="id" property="id"/>
+        <result column="item_id" property="itemId"/>
+        <result column="applicant_id" property="applicantId"/>
+        <result column="apply_desc" property="applyDesc"/>
+        <result column="status" property="status"/>
+        <result column="audit_time" property="auditTime"/>
+        <result column="audit_admin_id" property="auditAdminId"/>
+        <result column="audit_comment" property="auditComment"/>
+        <result column="create_time" property="createTime"/>
+        <result column="item_title" property="itemTitle"/>
+        <result column="applicant_name" property="applicantName"/>
+        <result column="applicant_phone" property="applicantPhone"/>
+    </resultMap>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO claim_apply (item_id, applicant_id, apply_desc, status, create_time)
+        VALUES (#{itemId}, #{applicantId}, #{applyDesc}, 0, NOW())
+    </insert>
+
+    <select id="findById" resultMap="claimMap">
+        SELECT * FROM claim_apply WHERE id = #{id}
+    </select>
+
+    <select id="findByItemIdAndApplicantId" resultMap="claimMap">
+        SELECT * FROM claim_apply
+        WHERE item_id = #{itemId} AND applicant_id = #{applicantId}
+    </select>
+
+    <!-- 我的认领列表：关联物品标题 -->
+    <select id="findByApplicantId" resultMap="claimMap">
+        SELECT ca.*, i.title AS item_title
+        FROM claim_apply ca
+        LEFT JOIN item i ON ca.item_id = i.id
+        WHERE ca.applicant_id = #{applicantId}
+        ORDER BY ca.create_time DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="countByApplicantId" resultType="long">
+        SELECT COUNT(*) FROM claim_apply WHERE applicant_id = #{applicantId}
+    </select>
+
+    <!-- 管理员审核列表：关联物品标题、申请人姓名和手机号 -->
+    <select id="findByStatus" resultMap="claimMap">
+        SELECT ca.*,
+               i.title AS item_title,
+               u.real_name AS applicant_name,
+               u.phone AS applicant_phone
+        FROM claim_apply ca
+        LEFT JOIN item i ON ca.item_id = i.id
+        LEFT JOIN `user` u ON ca.applicant_id = u.id
+        <where>
+            <if test="status != null">
+                AND ca.status = #{status}
+            </if>
+        </where>
+        ORDER BY ca.create_time DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="countByStatus" resultType="long">
+        SELECT COUNT(*) FROM claim_apply
+        <where>
+            <if test="status != null">
+                AND status = #{status}
+            </if>
+        </where>
+    </select>
+
+    <!-- 审核：更新申请状态 -->
+    <update id="updateAudit">
+        UPDATE claim_apply
+        SET status = #{status},
+            audit_time = NOW(),
+            audit_admin_id = #{auditAdminId},
+            audit_comment = #{auditComment}
+        WHERE id = #{id}
+    </update>
+
+    <!-- 通过后自动驳回同一物品下其他待审核申请（§6.3） -->
+    <update id="rejectOthersByItemId">
+        UPDATE claim_apply
+        SET status = 2,
+            audit_comment = '物品已被他人认领',
+            audit_time = NOW()
+        WHERE item_id = #{itemId}
+          AND id != #{excludeId}
+          AND status = 0
+    </update>
+
+</mapper>
